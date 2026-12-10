@@ -393,7 +393,7 @@ func TestTelegramHandler_GetChannelFeed(t *testing.T) {
 func TestTelegramHandler_ImageProxyFeeds(t *testing.T) {
 	base := "https://feeds.example.org/tgfeed"
 	avatar := "https://cdn4.cdn-telegram.org/file/avatar.jpg"
-	first := entity.Image{URL: "https://cdn4.cdn-telegram.org/file/one.jpg", Type: "image/jpeg", Size: 4}
+	first := entity.Image{URL: "https://cdn1.telesco.pe/file/one.jpg", Type: "image/jpeg", Size: 4}
 	second := entity.Image{URL: "https://cdn4.cdn-telegram.org/file/two.jpg", Type: "image/jpeg", Size: 4}
 	single := entity.Image{URL: "https://cdn4.cdn-telegram.org/file/single.jpg", Type: "image/jpeg", Size: 4}
 	external := entity.Image{URL: "https://example.org/preview.jpg", Type: "image/jpeg", Size: 4}

@@ -33,6 +33,8 @@ func TestImageHandler(t *testing.T) {
 	}{
 		{"get", http.MethodGet, cdnImage, 200, jpeg, 200},
 		{"head", http.MethodHead, cdnImage, 200, jpeg, 200},
+		{"telesco.pe", http.MethodGet, "https://cdn4.telesco.pe/file/photo.jpg", 200, jpeg, 200},
+		{"telesco.pe lookalike", http.MethodGet, "https://cdn4.telesco.pe.example.com/file/photo.jpg", 0, nil, 400},
 		{"external host", http.MethodGet, "https://cdn-telegram.org.example.com/file/photo.jpg", 0, nil, 400},
 		{"path traversal", http.MethodGet, "https://cdn-telegram.org/file/%2e%2e/photo.jpg", 0, nil, 400},
 		{"missing", http.MethodGet, cdnImage, 404, nil, 404},

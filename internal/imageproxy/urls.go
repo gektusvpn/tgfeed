@@ -108,7 +108,12 @@ func allowedSource(source *url.URL) bool {
 	host := strings.ToLower(source.Hostname())
 	return source.Scheme == "https" && source.User == nil && source.Fragment == "" &&
 		(strings.EqualFold(source.Host, host) || strings.EqualFold(source.Host, host+":443")) &&
-		(host == "cdn-telegram.org" || strings.HasSuffix(host, ".cdn-telegram.org")) &&
+		isTelegramCDN(host) &&
 		strings.HasPrefix(source.Path, "/file/") && path.Clean(source.Path) == source.Path &&
 		!strings.ContainsAny(source.Path, "\\%")
+}
+
+func isTelegramCDN(host string) bool {
+	return host == "cdn-telegram.org" || strings.HasSuffix(host, ".cdn-telegram.org") ||
+		host == "telesco.pe" || strings.HasSuffix(host, ".telesco.pe")
 }

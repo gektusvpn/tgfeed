@@ -140,7 +140,7 @@ func (h *telegramHandler) buildCacheKey(params *entity.FeedParams) string {
 		excludeWords,
 		caseSensitive)
 	if params.ImageProxyEndpoint != "" {
-		return key + ":proxy_images:" + params.ImageProxyEndpoint
+		return key + ":proxy_images:v2:" + params.ImageProxyEndpoint
 	}
 	return key
 }
