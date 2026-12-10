@@ -3,9 +3,11 @@ package rest
 import (
 	"encoding/json"
 	"net/http"
+	"path"
 	"time"
 
 	"github.com/nDmitry/tgfeed/internal/app"
+	"github.com/nDmitry/tgfeed/internal/imageproxy"
 )
 
 // Logger wraps an http.Handler with request/response logging
@@ -21,10 +23,14 @@ func Logger(next http.Handler, trustProxy bool) http.Handler {
 			statusCode:     http.StatusOK, // Default to 200 OK
 		}
 
+		query := r.URL.RawQuery
+		if path.Clean(r.URL.Path) == imageproxy.Route {
+			query = ""
+		}
 		logger.Info("HTTP request",
 			"method", r.Method,
 			"path", r.URL.Path,
-			"query", r.URL.RawQuery,
+			"query", query,
 			"remote_addr", mustExtractClientIP(r, trustProxy),
 			"user_agent", r.UserAgent(),
 		)

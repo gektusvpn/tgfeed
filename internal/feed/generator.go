@@ -2,11 +2,13 @@ package feed
 
 import (
 	"fmt"
+	"html"
 	"strconv"
 	"strings"
 
 	"github.com/gorilla/feeds"
 	"github.com/nDmitry/tgfeed/internal/entity"
+	"github.com/nDmitry/tgfeed/internal/imageproxy"
 )
 
 type Generator struct{}
@@ -21,7 +23,7 @@ func (g *Generator) Generate(channel *entity.Channel, params *entity.FeedParams)
 	feed := &feeds.Feed{
 		Title: channel.Title,
 		Link:  &feeds.Link{Href: channel.URL},
-		Image: &feeds.Image{Url: channel.ImageURL, Title: channel.Title, Link: channel.URL},
+		Image: &feeds.Image{Url: imageproxy.Rewrite(params.ImageProxyEndpoint, channel.ImageURL), Title: channel.Title, Link: channel.URL},
 		Items: make([]*feeds.Item, 0, len(channel.Posts)),
 	}
 
@@ -74,18 +76,18 @@ func (g *Generator) generatePost(p *entity.Post, channel *entity.Channel, params
 
 	if p.Preview != nil {
 		item.Enclosure = &feeds.Enclosure{
-			Url:    p.Preview.URL,
+			Url:    imageproxy.Rewrite(params.ImageProxyEndpoint, p.Preview.URL),
 			Type:   p.Preview.Type,
 			Length: strconv.Itoa(int(p.Preview.Size)),
 		}
 	}
 
-	item.Content = g.appendGallery(item.Content, p.Images, p.ImageOnly)
+	item.Content = g.appendGallery(item.Content, p.Images, p.ImageOnly, params.ImageProxyEndpoint)
 
 	return item
 }
 
-func (g *Generator) appendGallery(content string, images []entity.Image, isImageOnly bool) string {
+func (g *Generator) appendGallery(content string, images []entity.Image, isImageOnly bool, proxyEndpoint string) string {
 	if len(images) == 0 {
 		return content
 	}
@@ -102,7 +104,7 @@ func (g *Generator) appendGallery(content string, images []entity.Image, isImage
 	content += `<div class="image-gallery">`
 
 	for _, img := range images {
-		content += fmt.Sprintf(`<p><img src="%s" alt="Image" /></p>`, img.URL)
+		content += fmt.Sprintf(`<p><img src="%s" alt="Image" /></p>`, html.EscapeString(imageproxy.Rewrite(proxyEndpoint, img.URL)))
 	}
 
 	content += "</div>"

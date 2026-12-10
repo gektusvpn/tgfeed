@@ -2,16 +2,21 @@ package rest_test
 
 import (
 	"context"
+	"encoding/xml"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/nDmitry/tgfeed/internal/api/rest"
 	"github.com/nDmitry/tgfeed/internal/cache"
 	"github.com/nDmitry/tgfeed/internal/entity"
+	"github.com/nDmitry/tgfeed/internal/feed"
+	"github.com/nDmitry/tgfeed/internal/imageproxy"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -360,7 +365,7 @@ func TestTelegramHandler_GetChannelFeed(t *testing.T) {
 
 			// Create a new test server
 			mux := http.NewServeMux()
-			rest.NewTelegramHandler(mux, mockCache, mockScraper, mockGenerator)
+			rest.NewTelegramHandler(mux, mockCache, mockScraper, mockGenerator, imageproxy.Config{})
 
 			// Create a test request
 			req := httptest.NewRequest(http.MethodGet, tt.url, nil)
@@ -381,6 +386,71 @@ func TestTelegramHandler_GetChannelFeed(t *testing.T) {
 			body, err := io.ReadAll(rec.Body)
 			require.NoError(t, err)
 			assert.Contains(t, string(body), tt.expectedBodyPart)
+		})
+	}
+}
+
+func TestTelegramHandler_ImageProxyFeeds(t *testing.T) {
+	base := "https://feeds.example.org/tgfeed"
+	avatar := "https://cdn4.cdn-telegram.org/file/avatar.jpg"
+	first := entity.Image{URL: "https://cdn4.cdn-telegram.org/file/one.jpg", Type: "image/jpeg", Size: 4}
+	second := entity.Image{URL: "https://cdn4.cdn-telegram.org/file/two.jpg", Type: "image/jpeg", Size: 4}
+	single := entity.Image{URL: "https://cdn4.cdn-telegram.org/file/single.jpg", Type: "image/jpeg", Size: 4}
+	external := entity.Image{URL: "https://example.org/preview.jpg", Type: "image/jpeg", Size: 4}
+	now := time.Now()
+	channel := &entity.Channel{
+		Username: "photos",
+		Title:    "Photos",
+		URL:      "https://t.me/photos",
+		ImageURL: avatar,
+		Posts: []entity.Post{
+			{URL: "https://t.me/photos/1", Title: "Album", Preview: &first, Images: []entity.Image{first, second}, Datetime: now},
+			{URL: "https://t.me/photos/2", Title: "Single", Preview: &single, Images: []entity.Image{single}, ImageOnly: true, Datetime: now},
+			{URL: "https://t.me/photos/3", Title: "External", Preview: &external, Datetime: now},
+		},
+	}
+	scraper := &MockScraper{
+		ScrapeFunc: func(context.Context, string) (*entity.Channel, error) {
+			return channel, nil
+		},
+	}
+	imageConfig, err := imageproxy.NewConfig(base, "true")
+	require.NoError(t, err)
+	c := cache.NewMemoryClient()
+	defer c.Close()
+	mux := http.NewServeMux()
+	rest.NewTelegramHandler(mux, c, scraper, feed.NewGenerator(), imageConfig)
+
+	for _, format := range []string{entity.FormatRSS, entity.FormatAtom} {
+		t.Run(format, func(t *testing.T) {
+			get := func(options string) *httptest.ResponseRecorder {
+				rec := httptest.NewRecorder()
+				mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/telegram/channel/photos?format="+format+options, nil))
+				return rec
+			}
+			proxied := get("")
+			require.Equal(t, http.StatusOK, proxied.Code)
+			require.NoError(t, xml.Unmarshal(proxied.Body.Bytes(), new(struct{})))
+			assert.Equal(t, "MISS", proxied.Header().Get("X-CACHE-STATUS"))
+			for _, image := range []entity.Image{first, second, single} {
+				assert.Contains(t, proxied.Body.String(), base+imageproxy.Route+"?url="+url.QueryEscape(image.URL))
+				assert.NotContains(t, proxied.Body.String(), image.URL)
+			}
+			assert.Equal(t, 1, strings.Count(proxied.Body.String(), url.QueryEscape(single.URL)))
+			assert.Contains(t, proxied.Body.String(), external.URL)
+			if format == entity.FormatRSS {
+				assert.Contains(t, proxied.Body.String(), base+imageproxy.Route+"?url="+url.QueryEscape(avatar))
+			}
+
+			direct := get("&proxy_images=0")
+			require.Equal(t, http.StatusOK, direct.Code)
+			assert.Equal(t, "MISS", direct.Header().Get("X-CACHE-STATUS"))
+			assert.Contains(t, direct.Body.String(), first.URL)
+			assert.NotContains(t, direct.Body.String(), base)
+			cached := get("&proxy_images=1")
+			assert.Equal(t, "HIT", cached.Header().Get("X-CACHE-STATUS"))
+			assert.Equal(t, proxied.Body.String(), cached.Body.String())
+			assert.Equal(t, http.StatusBadRequest, get("&proxy_images=maybe").Code)
 		})
 	}
 }

@@ -12,6 +12,7 @@ import (
 	"github.com/nDmitry/tgfeed/internal/app"
 	"github.com/nDmitry/tgfeed/internal/cache"
 	"github.com/nDmitry/tgfeed/internal/feed"
+	"github.com/nDmitry/tgfeed/internal/imageproxy"
 )
 
 func main() {
@@ -40,6 +41,12 @@ func main() {
 
 	if port == "" {
 		port = "8080"
+	}
+
+	images, err := imageproxy.NewConfig(os.Getenv("PUBLIC_BASE_URL"), os.Getenv("PROXY_IMAGES"))
+	if err != nil {
+		logger.Error("Invalid image proxy configuration", "error", err)
+		os.Exit(1)
 	}
 
 	redisHost := os.Getenv("REDIS_HOST")
@@ -83,7 +90,7 @@ func main() {
 	generator := feed.NewGenerator()
 
 	// Initialize and run the HTTP server
-	server := rest.NewServer(c, scraper, generator, ipFilter, port, trustProxy)
+	server := rest.NewServer(c, scraper, generator, ipFilter, port, trustProxy, images)
 
 	if err := server.Run(ctx); err != nil {
 		logger.Error("Server error", "error", err)

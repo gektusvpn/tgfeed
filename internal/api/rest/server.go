@@ -10,6 +10,7 @@ import (
 
 	"github.com/nDmitry/tgfeed/internal/app"
 	"github.com/nDmitry/tgfeed/internal/cache"
+	"github.com/nDmitry/tgfeed/internal/imageproxy"
 )
 
 // Server represents the REST API server
@@ -29,7 +30,7 @@ type Server struct {
 // The ipFilter parameter controls IP-based access restrictions; pass nil to disable filtering.
 // The port parameter specifies the TCP port to listen on (e.g., "8080").
 // The server is pre-configured with secure timeout values to mitigate common attacks.
-func NewServer(c cache.Cache, s Scraper, g Generator, ipFilter IPFilter, port string, trustProxy bool) *Server {
+func NewServer(c cache.Cache, s Scraper, g Generator, ipFilter IPFilter, port string, trustProxy bool, images imageproxy.Config) *Server {
 	mux := http.NewServeMux()
 	logger := app.Logger()
 
@@ -52,15 +53,17 @@ func NewServer(c cache.Cache, s Scraper, g Generator, ipFilter IPFilter, port st
 		},
 	}
 
-	server.registerHandlers()
+	server.registerHandlers(images)
 
 	return server
 }
 
 // registerHandlers sets up all API routes
-func (s *Server) registerHandlers() {
-	NewTelegramHandler(s.mux, s.cache, s.scraper, s.generator)
-	// more handlers can be here
+func (s *Server) registerHandlers(images imageproxy.Config) {
+	NewTelegramHandler(s.mux, s.cache, s.scraper, s.generator, images)
+	if images.Available() {
+		s.mux.Handle("GET "+imageproxy.Route, imageproxy.NewHandler())
+	}
 }
 
 // Run starts the server and blocks until the context is canceled

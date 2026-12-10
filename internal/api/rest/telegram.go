@@ -12,6 +12,7 @@ import (
 	"github.com/nDmitry/tgfeed/internal/app"
 	"github.com/nDmitry/tgfeed/internal/cache"
 	"github.com/nDmitry/tgfeed/internal/entity"
+	"github.com/nDmitry/tgfeed/internal/imageproxy"
 )
 
 // Scraper defines the interface for scraping Telegram channel data.
@@ -35,18 +36,20 @@ type telegramHandler struct {
 	scraper   Scraper
 	generator Generator
 	logger    *slog.Logger
+	images    imageproxy.Config
 }
 
 // NewTelegramHandler registers all Telegram-related handlers
 func NewTelegramHandler(
 	mux *http.ServeMux,
-	c cache.Cache, s Scraper, g Generator,
+	c cache.Cache, s Scraper, g Generator, images imageproxy.Config,
 ) {
 	handler := &telegramHandler{
 		cache:     c,
 		scraper:   s,
 		generator: g,
 		logger:    app.Logger(),
+		images:    images,
 	}
 
 	mux.HandleFunc("GET /telegram/channel/{username}", handler.getChannelFeed)
@@ -56,6 +59,12 @@ func NewTelegramHandler(
 func (h *telegramHandler) getChannelFeed(w http.ResponseWriter, r *http.Request) {
 	params, err := entity.NewFeedParamFromRequest(r)
 
+	if err != nil {
+		h.handleError(w, err, http.StatusBadRequest)
+		return
+	}
+
+	params.ImageProxyEndpoint, err = h.images.Endpoint(r.URL.Query()["proxy_images"])
 	if err != nil {
 		h.handleError(w, err, http.StatusBadRequest)
 		return
@@ -125,11 +134,15 @@ func (h *telegramHandler) buildCacheKey(params *entity.FeedParams) string {
 		caseSensitive = "1"
 	}
 
-	return fmt.Sprintf("telegram:channel:%s:%s:%s:%s",
+	key := fmt.Sprintf("telegram:channel:%s:%s:%s:%s",
 		params.Username,
 		params.Format,
 		excludeWords,
 		caseSensitive)
+	if params.ImageProxyEndpoint != "" {
+		return key + ":proxy_images:" + params.ImageProxyEndpoint
+	}
+	return key
 }
 
 // serveContent sends the content to the client with appropriate headers

@@ -31,6 +31,9 @@ type FeedParams struct {
 	// CacheTTL is the cache time-to-live in minutes
 	// A value of 0 means no caching
 	CacheTTL int
+
+	// ImageProxyEndpoint is the absolute image proxy URL, or empty for direct links.
+	ImageProxyEndpoint string
 }
 
 // NewFeedParamFromRequest parses and validates request parameters and creates a new FeedParams
