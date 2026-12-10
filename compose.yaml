@@ -1,7 +1,7 @@
 services:
   tgfeed:
     container_name: tgfeed
-    image: ghcr.io/ndmitry/tgfeed:latest
+    image: ghcr.io/gektusvpn/tgfeed:latest
     environment:
       - TZ=Europe/Moscow
       - HTTP_SERVER_PORT=8080
@@ -17,6 +17,10 @@ services:
       # try to change the UA and/or use an HTTP proxy
       # - USER_AGENT=
       # - HTTPS_PROXY=
+      # Public address for image links in RSS and Atom
+      # - PUBLIC_BASE_URL=https://feeds.example.org
+      # Enable image proxying by default (subscriptions can override it)
+      # - PROXY_IMAGES=true
       # Restrict access to specific IPs (e.g., feed readers)
       # - ALLOWED_IPS=10.0.0.0/24,192.168.1.1
       # Enable if running behind a reverse proxy (nginx, Caddy, etc.)
