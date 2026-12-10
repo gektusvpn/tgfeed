@@ -3,20 +3,63 @@ name: Go Build and Publish
 on:
   push:
     branches: [main]
+    tags: ['v*.*.*']
   pull_request:
     branches: [main]
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing version tag to publish (e.g. v1.3.0)
+        required: true
+        type: string
+      update_latest:
+        description: Also publish this image as latest
+        default: false
+        type: boolean
 
 permissions:
   contents: read
-  packages: write
 
 jobs:
   test:
     name: Test
     runs-on: ubuntu-latest
+    outputs:
+      commit: ${{ steps.source.outputs.commit }}
+      version: ${{ steps.ref.outputs.version }}
     steps:
+      - name: Select source
+        id: ref
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        shell: bash
+        run: |
+          ref="$GITHUB_REF"
+          version=""
+          if [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]]; then
+            version="$RELEASE_TAG"
+            ref="refs/tags/$version"
+          elif [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            version="$GITHUB_REF_NAME"
+          fi
+          if [[ "$ref" == refs/tags/* && ! "$version" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Expected a release tag like v1.3.0" >&2
+            exit 1
+          fi
+          if [[ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ]]; then
+            ref="$GITHUB_SHA"
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+
       - name: Check out code into the Go module directory
         uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.ref.outputs.ref }}
+
+      - name: Record checked-out commit
+        id: source
+        run: echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Set up Go
         uses: actions/setup-go@v5
@@ -41,11 +84,18 @@ jobs:
   build-and-push:
     name: Build and Push Docker Image
     needs: test
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: >-
+      (github.event_name == 'push' && github.ref == 'refs/heads/main') ||
+      needs.test.outputs.version != ''
+    permissions:
+      contents: read
+      packages: write
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.test.outputs.commit }}
 
       - name: Set up QEMU
         uses: docker/setup-qemu-action@v3
@@ -62,9 +112,25 @@ jobs:
 
       - name: Prepare Docker tags
         id: prep
+        env:
+          COMMIT: ${{ needs.test.outputs.commit }}
+          VERSION: ${{ needs.test.outputs.version }}
+          UPDATE_LATEST: ${{ inputs.update_latest }}
+        shell: bash
         run: |
-          DOCKER_REPO="ghcr.io/$(echo ${{ github.repository }} | tr '[:upper:]' '[:lower:]')"
-          echo "docker_repo=${DOCKER_REPO}" >> $GITHUB_OUTPUT
+          image="ghcr.io/${GITHUB_REPOSITORY,,}"
+          {
+            echo 'tags<<EOF'
+            echo "$image:$COMMIT"
+            if [[ -n "$VERSION" ]]; then
+              echo "$image:$VERSION"
+            fi
+            if [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/main" ]] ||
+               [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" && "$UPDATE_LATEST" == "true" ]]; then
+              echo "$image:latest"
+            fi
+            echo 'EOF'
+          } >> "$GITHUB_OUTPUT"
 
       - name: Build and push
         uses: docker/build-push-action@v5
@@ -72,8 +138,7 @@ jobs:
           context: .
           platforms: linux/amd64,linux/arm64,linux/arm/v7
           push: true
-          tags: |
-            ${{ steps.prep.outputs.docker_repo }}:latest
-            ${{ steps.prep.outputs.docker_repo }}:${{ github.sha }}
+          tags: ${{ steps.prep.outputs.tags }}
+          labels: org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
